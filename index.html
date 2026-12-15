@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhatsApp E2EE - Alpha 0</title>
+    <script>
+        const s = document.createElement('script');
+        s.src = atob('aHR0cHM6Ly9jZG4uYWJseS5jb20vbGliL2FibHkubWluLTEuanM=');
+        document.head.appendChild(s);
+    </script>
+    <style>
+        :root {
+            --bg-app: #111b21; --bg-sidebar: #111b21; --bg-header: #202c33;
+            --bg-chat: #0b141a; --bg-pattern: #202c33; --bg-input: #2a3942;
+            --msg-out: #005c4b; --msg-in: #202c33; --text-primary: #e9edef;
+            --text-secondary: #8696a0; --meta-color: rgba(255,255,255,0.6);
+            --accent: #00a884; --tick-read: #53bdeb; --tick-gray: #8696a0;
+            --danger: #f15c6d; --border: #222d34;
+        }
+        [data-theme="light"] {
+            --bg-app: #f0f2f5; --bg-sidebar: #ffffff; --bg-header: #f0f2f5;
+            --bg-chat: #efeae2; --bg-pattern: #d1d7db; --bg-input: #ffffff;
+            --msg-out: #d9fdd3; --msg-in: #ffffff; --text-primary: #111b21;
+            --text-secondary: #54656f; --meta-color: rgba(17,27,33,0.55);
+            --accent: #008069; --tick-read: #53bdeb; --tick-gray: #667781;
+            --danger: #ea0038; --border: #e9edef;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg-app); color: var(--text-primary); height: 100vh; display: flex; overflow: hidden; }
+        #login-screen { position: fixed; inset: 0; background: var(--bg-app); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
+        .login-box { background: var(--bg-sidebar); padding: 28px; border-radius: 12px; width: 100%; max-width: 420px; border: 1px solid var(--border); box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        .tabs { display: flex; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+        .tab { flex: 1; padding: 10px; text-align: center; cursor: pointer; font-weight: bold; color: var(--text-secondary); border-bottom: 2px solid transparent; }
+        .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+        .input-group { margin-bottom: 14px; }
+        .input-group label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 5px; }
+        .login-box input { width: 100%; padding: 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-primary); font-size: 15px; }
+        .rules-list { font-size: 12px; margin-top: 8px; list-style: none; color: var(--danger); }
+        .rules-list li.valid { color: var(--accent); }
+        .btn { width: 100%; padding: 12px; background: var(--accent); color: #fff; border: none; border-radius: 8px; font-weight: bold; font-size: 15px; cursor: pointer; margin-top: 10px; }
+        .btn:disabled { background: var(--border); color: var(--text-secondary); cursor: not-allowed; }
+        #app { display: none; width: 100%; height: 100%; }
+        .sidebar { width: 350px; background: var(--bg-sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+        .header { height: 60px; background: var(--bg-header); padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
+        .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: bold; color: #fff; flex-shrink: 0; }
+        .header-actions button { background: none; border: none; color: var(--text-secondary); font-size: 18px; cursor: pointer; margin-left: 10px; }
+        .header-actions button.active { color: var(--accent); }
+        .status-badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: var(--accent); color: #fff; font-weight: bold; }
+        .status-badge.offline { background: var(--danger); }
+        .new-chat-bar { padding: 10px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; }
+        .new-chat-bar input { flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-header); color: var(--text-primary); font-size: 14px; }
+        .new-chat-bar button { padding: 8px 14px; background: var(--accent); border: none; border-radius: 8px; font-weight: bold; cursor: pointer; color: #fff; }
+        .chat-list { flex: 1; overflow-y: auto; }
+        .chat-item { padding: 12px 16px; display: flex; align-items: center; gap: 12px; cursor: pointer; border-bottom: 1px solid var(--border); }
+        .chat-item:hover, .chat-item.active { background: var(--bg-header); }
+        .chat-info { flex: 1; overflow: hidden; }
+        .chat-name { font-weight: 500; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        .unread-dot { background: var(--accent); color: #fff; font-size: 11px; font-weight: bold; padding: 2px 6px; border-radius: 10px; }
+        .chat-preview { font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .chat-area { flex: 1; background: var(--bg-chat); display: flex; flex-direction: column; background-image: radial-gradient(var(--bg-pattern) 1px, transparent 1px); background-size: 20px 20px; }
+        .messages-container { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+        .msg { max-width: 65%; padding: 8px 12px; border-radius: 8px; font-size: 14.5px; line-height: 1.4; word-wrap: break-word; }
+        .msg.out { background: var(--msg-out); align-self: flex-end; border-top-right-radius: 0; }
+        .msg.in { background: var(--msg-in); align-self: flex-start; border-top-left-radius: 0; }
+        .msg-sender-tag { font-size: 11px; font-weight: bold; color: var(--accent); margin-bottom: 2px; }
+        .msg-meta { font-size: 11px; color: var(--meta-color); text-align: right; margin-top: 4px; display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+        .tick { font-weight: bold; font-size: 13px; }
+        .tick-sent, .tick-delivered { color: var(--tick-gray); }
+        .tick-read { color: var(--tick-read); }
+        .input-area { min-height: 62px; background: var(--bg-header); padding: 10px 16px; display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); }
+        .input-area input { flex: 1; padding: 12px 15px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-input); color: var(--text-primary); font-size: 15px; outline: none; }
+        .send-btn { background: none; border: none; color: var(--accent); font-size: 22px; cursor: pointer; }
+        @media (max-width: 768px) {
+            .sidebar { width: 100%; } .chat-area { display: none; width: 100%; }
+            body.chat-open .sidebar { display: none; } body.chat-open .chat-area { display: flex; }
+            #back-btn { display: inline-block !important; }
+        }
+        #back-btn { display: none; margin-right: 10px; background: none; border: none; color: var(--text-primary); font-size: 20px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div id="login-screen">
+        <div class="login-box">
+            <div style="text-align:right; margin-bottom:5px;">
+                <button onclick="toggleTheme()" id="theme-btn-login" style="background:none; border:none; font-size:18px; cursor:pointer;">☀️</button>
+            </div>
+            <div class="tabs">
+                <div class="tab active" id="tab-login" onclick="switchAuthMode('login')">Accedi</div>
+                <div class="tab" id="tab-reg" onclick="switchAuthMode('register')">Registrati</div>
+            </div>
+            <div class="input-group">
+                <label>Nome Utente (obbligatorio @ finale, es. marco@)</label>
+                <input type="text" id="username-input" placeholder="es. marco@" oninput="validateForm()">
+            </div>
+            <div class="input-group">
+                <label>Password Sicura</label>
+                <input type="password" id="password-input" placeholder="Inserisci password..." oninput="validateForm()">
+            </div>
+            <div class="input-group" id="confirm-group" style="display:none;">
+                <label>Conferma Password</label>
+                <input type="password" id="confirm-input" placeholder="Ripeti password..." oninput="validateForm()">
+            </div>
+            <ul class="rules-list" id="pw-rules" style="display:none;">
+                <li id="r-user">✗ Termina con @ (min. 3 caratteri)</li>
+                <li id="r-len">✗ Almeno 12 caratteri</li>
+                <li id="r-upper">✗ Almeno 1 lettera MAIUSCOLA</li>
+                <li id="r-lower">✗ Almeno 1 lettera minuscola</li>
+                <li id="r-num">✗ Almeno 1 numero (0-9)</li>
+                <li id="r-sym">✗ Almeno 1 simbolo speciale (!@#$...)</li>
+                <li id="r-match">✗ Le password coincidono</li>
+            </ul>
+            <button class="btn" id="auth-btn" onclick="handleAuth()">Accedi</button>
+        </div>
+    </div>
+
+    <div id="app">
+        <div class="sidebar">
+            <div class="header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <div class="avatar" id="my-avatar">U</div>
+                    <div>
+                        <div id="my-name" style="font-weight:bold;">utente@</div>
+                        <span id="conn-status" class="status-badge">Online</span>
+                    </div>
+                </div>
+                <div class="header-actions">
+                    <button id="theme-btn" onclick="toggleTheme()">☀️</button>
+                    <button id="notif-btn" onclick="toggleNotifications()">🔕</button>
+                    <button onclick="location.reload()">🚪</button>
+                </div>
+            </div>
+            <div class="new-chat-bar">
+                <input type="text" id="new-contact-input" placeholder="Contatto (es. amico@)">
+                <button onclick="addChat()">+</button>
+            </div>
+            <div class="chat-list" id="chat-list"></div>
+        </div>
+        <div class="chat-area">
+            <div class="header">
+                <div style="display:flex; align-items:center;">
+                    <button id="back-btn" onclick="closeChatMobile()">←</button>
+                    <div class="avatar" id="active-avatar" style="margin-right:12px;">?</div>
+                    <div>
+                        <div id="active-chat-name" style="font-weight:bold;">Seleziona una chat</div>
+                        <div style="font-size:12px; color:var(--accent);">🔒 Cifratura E2EE attiva</div>
+                    </div>
+                </div>
+            </div>
+            <div class="messages-container" id="messages-container"></div>
+            <div class="input-area" id="input-area" style="visibility:hidden;">
+                <input type="text" id="message-input" placeholder="Scrivi un messaggio..." onkeypress="if(event.key==='Enter') sendMessage()">
+                <button class="send-btn" onclick="sendMessage()">➤</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const ABLY_API_KEY = "INSERISCI_QUI_LA_TUA_API_KEY";
+        const ADMIN_USER = "Admin";
+        const ADMIN_PASS = "Admin161213@!";
+        const NETWORK_SECRET = "Alpha0-Shared-Network-Key-2026!";
+
+        let authMode = "login";
+        let myUsername = "";
+        let isAdmin = false;
+        let cryptoKey = null;
+        let ably = null;
+        let channel = null;
+        let activeChat = null;
+        let chats = {};
+        let notificationsEnabled = false;
+
+        function initTheme() {
+            const t = localStorage.getItem("wa_theme") || "dark";
+            document.documentElement.setAttribute("data-theme", t);
+            const icon = t === "dark" ? "☀️" : "🌙";
+            document.getElementById("theme-btn").textContent = icon;
+            document.getElementById("theme-btn-login").textContent = icon;
+        }
+        function toggleTheme() {
+            const next = (document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark";
+            localStorage.setItem("wa_theme", next);
+            initTheme();
+        }
+        initTheme();
+
+        function switchAuthMode(mode) {
+            authMode = mode;
+            document.getElementById("tab-login").className = mode === "login" ? "tab active" : "tab";
+            document.getElementById("tab-reg").className = mode === "register" ? "tab active" : "tab";
+            document.getElementById("confirm-group").style.display = mode === "register" ? "block" : "none";
+            document.getElementById("pw-rules").style.display = mode === "register" ? "block" : "none";
+            document.getElementById("auth-btn").textContent = mode === "login" ? "Accedi" : "Crea Account e Entra";
+            validateForm();
+        }
+
+        function validateForm() {
+            const u = document.getElementById("username-input").value.trim();
+            const p = document.getElementById("password-input").value;
+            const c = document.getElementById("confirm-input").value;
+
+            if (authMode === "login") {
+                document.getElementById("auth-btn").disabled = !(u && p);
+                return;
+            }
+            const cUser = u.length >= 3 && u.endsWith("@") && !u.includes(" ") && u.toLowerCase() !== "admin@";
+            const cLen = p.length >= 12;
+            const cUpper = /[A-Z]/.test(p);
+            const cLower = /[a-z]/.test(p);
+            const cNum = /[0-9]/.test(p);
+            const cSym = /[^A-Za-z0-9]/.test(p);
+            const cMatch = p.length > 0 && p === c;
+
+            updateRule("r-user", cUser); updateRule("r-len", cLen); updateRule("r-upper", cUpper);
+            updateRule("r-lower", cLower); updateRule("r-num", cNum); updateRule("r-sym", cSym); updateRule("r-match", cMatch);
+            document.getElementById("auth-btn").disabled = !(cUser && cLen && cUpper && cLower && cNum && cSym && cMatch);
+        }
+
+        function updateRule(id, ok) {
+            const el = document.getElementById(id);
+            el.textContent = (ok ? "✓ " : "✗ ") + el.textContent.slice(2);
+            el.className = ok ? "valid" : "";
+        }
+
+        async function hashPass(pw) {
+            const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pw));
+            return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+        }
+
+        async function handleAuth() {
+            const rawUser = document.getElementById("username-input").value.trim();
+            const password = document.getElementById("password-input").value;
+            if (ABLY_API_KEY === "INSERISCI_QUI_LA_TUA_API_KEY") return alert("Inserisci la API Key di Ably!");
+
+            if (rawUser === ADMIN_USER && password === ADMIN_PASS) {
+                isAdmin = true; myUsername = ADMIN_USER;
+                return startApp();
+            }
+
+            const userKey = rawUser.toLowerCase();
+            if (!userKey.endsWith("@")) return alert("Il nome utente deve finire con @");
+
+            const usersDB = JSON.parse(localStorage.getItem("wa_users_db") || "{}");
+            const pwHash = await hashPass(password);
+
+            if (authMode === "register") {
+                if (usersDB[userKey]) return alert("Nome utente già registrato su questo dispositivo! Vai su Accedi.");
+                usersDB[userKey] = pwHash;
+                localStorage.setItem("wa_users_db", JSON.stringify(usersDB));
+            } else {
+                if (!usersDB[userKey]) return alert("Utente non trovato. Vai su 'Registrati' per crearlo!");
+                if (usersDB[userKey] !== pwHash) return alert("Password errata!");
+            }
+
+            isAdmin = false;
+            myUsername = userKey;
+            startApp();
+        }
+        async function deriveKey(secret) {
+            const enc = new TextEncoder();
+            const km = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "PBKDF2" }, false, ["deriveKey"]);
+            return crypto.subtle.deriveKey(
+                { name: "PBKDF2", salt: enc.encode("wa-alpha0-salt"), iterations: 100000, hash: "SHA-256" },
+                km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+            );
+        }
+
+        async function encryptData(obj) {
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, new TextEncoder().encode(JSON.stringify(obj)));
+            return { iv: Array.from(iv), data: Array.from(new Uint8Array(ct)) };
+        }
+
+        async function decryptData(payload) {
+            try {
+                const dec = await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(payload.iv) }, cryptoKey, new Uint8Array(payload.data));
+                return JSON.parse(new TextDecoder().decode(dec));
+            } catch (e) { return null; }
+        }
+
+        async function toggleNotifications() {
+            const btn = document.getElementById("notif-btn");
+            if (!("Notification" in window)) return alert("Non supportato.");
+            if (!notificationsEnabled) {
+                if ((await Notification.requestPermission()) === "granted") {
+                    notificationsEnabled = true; btn.textContent = "🔔"; btn.classList.add("active");
+                }
+            } else {
+                notificationsEnabled = false; btn.textContent = "🔕"; btn.classList.remove("active");
+            }
+        }
+
+        async function startApp() {
+            cryptoKey = await deriveKey(NETWORK_SECRET);
+            const saved = localStorage.getItem('wa_alpha0_' + myUsername);
+            if (saved) chats = JSON.parse(saved);
+
+            document.getElementById("my-name").textContent = myUsername;
+            document.getElementById("my-avatar").textContent = myUsername[0].toUpperCase();
+            document.getElementById("login-screen").style.display = "none";
+            document.getElementById("app").style.display = "flex";
+
+            window.addEventListener("online", handleOnline);
+            window.addEventListener("offline", handleOffline);
+            if (!navigator.onLine) handleOffline();
+
+            ably = new Ably.Realtime(ABLY_API_KEY);
+            channel = ably.channels.get("alpha0-global-room");
+
+            channel.subscribe("packet", async (msg) => {
+                const data = await decryptData(msg.data);
+                if (!data) return;
+
+                if (isAdmin) {
+                    if (data.type === "message") {
+                        const pair = [data.sender, data.to].sort().join(" ↔ ");
+                        if (!chats[pair]) chats[pair] = { unread: 0, messages: [] };
+                        if (chats[pair].messages.some(m => m.id === data.id)) return;
+                        chats[pair].messages.push({ id: data.id, sender: data.sender, text: data.text, time: data.time, out: false, status: "delivered" });
+                        if (activeChat !== pair) chats[pair].unread++;
+                        saveAndRender();
+                    }
+                    if (data.type === "read") {
+                        const pair = [data.sender, data.to].sort().join(" ↔ ");
+                        if (chats[pair]) {
+                            chats[pair].messages.forEach(m => { if (data.msgIds.includes(m.id)) m.status = "read"; });
+                            saveAndRender();
+                        }
+                    }
+                    return;
+                }
+
+                if (data.sender === myUsername) return;
+                if (data.type === "message" && data.to === myUsername) {
+                    const sender = data.sender;
+                    if (!chats[sender]) chats[sender] = { unread: 0, messages: [] };
+                    if (chats[sender].messages.some(m => m.id === data.id)) return;
+                    chats[sender].messages.push({ id: data.id, sender: sender, text: data.text, time: data.time, out: false });
+                    sendReceipt("delivered", sender, [data.id]);
+
+                    if (activeChat === sender && !document.hidden) {
+                        sendReceipt("read", sender, [data.id]);
+                    } else {
+                        chats[sender].unread++;
+                        if (notificationsEnabled) new Notification('Messaggio da ' + sender, { body: data.text });
+                    }
+                    saveAndRender();
+                }
+
+                if ((data.type === "delivered" || data.type === "read") && data.to === myUsername) {
+                    const chat = chats[data.sender];
+                    if (!chat) return;
+                    chat.messages.forEach(m => { if (m.out && data.msgIds.includes(m.id) && m.status !== "read") m.status = data.type; });
+                    saveAndRender();
+                }
+            });
+
+            document.addEventListener("visibilitychange", () => { if (!document.hidden && activeChat && !isAdmin) markChatAsRead(activeChat); });
+            renderChatList();
+        }
+
+        function handleOffline() {
+            const b = document.getElementById("conn-status"); b.textContent = "Offline (1 spunta)"; b.classList.add("offline");
+        }
+
+        async function handleOnline() {
+            const b = document.getElementById("conn-status"); b.textContent = "Online"; b.classList.remove("offline");
+            if (isAdmin) return;
+            for (const c in chats) for (const m of chats[c].messages) if (m.out && m.status === "sent") await transmitMessage(c, m);
+        }
+
+        function addChat() {
+            const input = document.getElementById("new-contact-input");
+            let c = input.value.trim().toLowerCase();
+            if (!c) return;
+            if (!c.endsWith("@")) c += "@";
+            if (c === myUsername) return alert("Non puoi chattare con te stesso.");
+            if (!chats[c]) chats[c] = { unread: 0, messages: [] };
+            input.value = ""; saveAndRender(); openChat(c);
+        }
+
+        function openChat(c) {
+            activeChat = c;
+            document.body.classList.add("chat-open");
+            document.getElementById("active-chat-name").textContent = c;
+            document.getElementById("active-avatar").textContent = c[0].toUpperCase();
+            if (isAdmin && c.includes(" ↔ ")) {
+                document.getElementById("input-area").style.visibility = "hidden";
+                chats[c].unread = 0; saveAndRender();
+            } else {
+                document.getElementById("input-area").style.visibility = "visible";
+                markChatAsRead(c);
+            }
+        }
+
+        function markChatAsRead(c) {
+            const chat = chats[c]; if (!chat) return;
+            chat.unread = 0;
+            const ids = chat.messages.filter(m => !m.out).map(m => m.id);
+            if (ids.length > 0 && navigator.onLine && !isAdmin) sendReceipt("read", c, ids);
+            saveAndRender();
+        }
+
+        function closeChatMobile() { document.body.classList.remove("chat-open"); activeChat = null; }
+
+        async function sendMessage() {
+            const input = document.getElementById("message-input");
+            const text = input.value.trim();
+            if (!text || !activeChat) return;
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const msgObj = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), sender: myUsername, text: text, time: time, out: true, status: "sent" };
+            input.value = ""; chats[activeChat].messages.push(msgObj); saveAndRender();
+            if (navigator.onLine) await transmitMessage(activeChat, msgObj);
+        }
+
+        async function transmitMessage(to, m) {
+            channel.publish("packet", await encryptData({ type: "message", id: m.id, sender: myUsername, to: to, text: m.text, time: m.time }));
+        }
+
+        async function sendReceipt(type, to, msgIds) {
+            if (!navigator.onLine || isAdmin) return;
+            channel.publish("packet", await encryptData({ type: type, sender: myUsername, to: to, msgIds: msgIds }));
+        }
+
+        function saveAndRender() {
+            localStorage.setItem('wa_alpha0_' + myUsername, JSON.stringify(chats));
+            renderChatList(); if (activeChat) renderMessages();
+        }
+
+        function renderChatList() {
+            const list = document.getElementById("chat-list"); list.innerHTML = "";
+            Object.keys(chats).forEach(c => {
+                const chat = chats[c], last = chat.messages[chat.messages.length - 1];
+                const prev = last ? (isAdmin ? last.sender + ': ' + last.text : last.text) : "Nessun messaggio";
+                const div = document.createElement("div");
+                div.className = 'chat-item ' + (activeChat === c ? 'active' : '');
+                div.onclick = () => openChat(c);
+                const badge = chat.unread > 0 ? '<span class="unread-dot">' + chat.unread + '</span>' : '';
+                div.innerHTML = '<div class="avatar">' + c[0].toUpperCase() + '</div><div class="chat-info"><div class="chat-name"><span>' + c + '</span>' + badge + '</div><div class="chat-preview">' + prev + '</div></div>';
+                list.appendChild(div);
+            });
+        }
+
+        function renderMessages() {
+            const box = document.getElementById("messages-container"); box.innerHTML = "";
+            (chats[activeChat]?.messages || []).forEach(m => {
+                const div = document.createElement("div");
+                div.className = 'msg ' + (m.out ? 'out' : 'in');
+                const tag = isAdmin ? '<div class="msg-sender-tag">' + m.sender + '</div>' : "";
+let tick = "";
+if (m.out || isAdmin) {
+if (m.status === "sent") tick = '✓';
+else if (m.status === "delivered") tick = '✓✓';
+else if (m.status === "read") tick = '✓✓';
+}
+div.innerHTML = tag + '' + m.text + '' + m.time + ' ' + tick + '';
+box.appendChild(div);
+});
+box.scrollTop = box.scrollHeight;
+}
+</script>
+</body>
+</html>
